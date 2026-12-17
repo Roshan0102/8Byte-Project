@@ -80,3 +80,4 @@ Add these secrets in **GitHub Repo -> Settings -> Secrets and variables -> Actio
 ## Backup Strategy
 - **RDS Automated Backups:** Enabled with `backup_retention_period = 7` (7-day point-in-time recovery) in `terraform/rds.tf`.
 - **Infrastructure & Dashboards as Code:** All Terraform, app, and Grafana dashboard JSONs are versioned in Git.
+
