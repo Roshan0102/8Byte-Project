@@ -1,11 +1,11 @@
 output "alb_url" {
   description = "Public URL of the Application Load Balancer"
-  value       = "http://$${aws_lb.main.dns_name}"
+  value       = "http://${aws_lb.main.dns_name}"
 }
 
 output "grafana_url" {
   description = "URL to access Grafana dashboards"
-  value       = "http://$${aws_instance.app.public_ip}:3001"
+  value       = "http://${aws_instance.app.public_ip}:3001"
 }
 
 output "ec2_instance_id" {

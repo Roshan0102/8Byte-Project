@@ -87,7 +87,7 @@ jobs:
               with:
                   aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
                   aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-                  aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+                  aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
 
             - name: Deploy to Staging EC2 via AWS SSM
               run: |
