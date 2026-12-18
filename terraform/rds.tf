@@ -15,6 +15,7 @@ resource "aws_db_instance" "postgres" {
   instance_class          = var.db_instance_class
   allocated_storage       = 20
   storage_type            = "gp3"
+  storage_encrypted       = true
   db_name                 = var.db_name
   username                = var.db_username
   password                = var.db_password
@@ -28,4 +29,25 @@ resource "aws_db_instance" "postgres" {
     Name        = "${var.project_name}-${var.environment}-rds"
     Environment = var.environment
   }
+}
+
+# Store DB credentials securely in AWS Secrets Manager
+resource "aws_secretsmanager_secret" "db_credentials" {
+  name                    = "${var.project_name}-${var.environment}-db-credentials"
+  recovery_window_in_days = 0
+
+  tags = {
+    Environment = var.environment
+  }
+}
+
+resource "aws_secretsmanager_secret_version" "db_credentials" {
+  secret_id = aws_secretsmanager_secret.db_credentials.id
+  secret_string = jsonencode({
+    DB_HOST     = aws_db_instance.postgres.address
+    DB_PORT     = "5432"
+    DB_NAME     = var.db_name
+    DB_USER     = var.db_username
+    DB_PASSWORD = var.db_password
+  })
 }
