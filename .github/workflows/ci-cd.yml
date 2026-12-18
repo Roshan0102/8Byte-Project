@@ -54,14 +54,14 @@ jobs:
                   docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-frontend:${{ github.sha }} -t ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-frontend:latest ./app/frontend
 
             - name: Scan backend image with Trivy
-              uses: aquasecurity/trivy-action@0.24.0
+              uses: aquasecurity/trivy-action@master
               with:
                   image-ref: ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-backend:latest
                   severity: HIGH,CRITICAL
                   exit-code: "0" # Set to "1" to block builds on critical CVEs
 
             - name: Scan frontend image with Trivy
-              uses: aquasecurity/trivy-action@0.24.0
+              uses: aquasecurity/trivy-action@master
               with:
                   image-ref: ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-frontend:latest
                   severity: HIGH,CRITICAL
