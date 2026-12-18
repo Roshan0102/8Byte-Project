@@ -31,6 +31,11 @@ RUN npm run build
 # ==========================================================
 FROM nginxinc/nginx-unprivileged:alpine
 
+# Upgrade base Alpine packages to patch CVEs (e.g. brotli-libs)
+USER root
+RUN apk upgrade --no-cache
+USER 101
+
 # Copy the compiled static assets from the builder stage
 COPY --from=builder /app/dist /usr/share/nginx/html
 
