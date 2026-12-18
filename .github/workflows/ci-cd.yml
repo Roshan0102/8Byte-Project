@@ -1,139 +1,148 @@
 name: CI/CD Pipeline
 
 on:
-    pull_request:
-        branches: [main]
-    push:
-        branches: [main]
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
 
 jobs:
-    # ==========================================
-    # 1. Unit & Integration Tests + Dependency Scan (Runs on PR & Push)
-    # ==========================================
-    test-and-scan:
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout code
-              uses: actions/checkout@v4
+  # ==========================================
+  # 1. Unit & Integration Tests + Dependency Scan
+  # ==========================================
+  test-and-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-            - name: Setup Node.js 20
-              uses: actions/setup-node@v4
-              with:
-                  node-version: "20"
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
 
-            - name: Install backend dependencies & run tests
-              working-directory: app/backend
-              run: |
-                  npm ci
-                  npm test
+      - name: Install backend dependencies & run tests
+        working-directory: app/backend
+        run: |
+          npm ci
+          npm test
 
-            - name: Dependency vulnerability scan (npm audit)
-              working-directory: app/backend
-              run: npm audit --audit-level=high
+      - name: Dependency vulnerability scan (npm audit)
+        working-directory: app/backend
+        run: npm audit --audit-level=high
 
-    # ==========================================
-    # 2. Build, Trivy Container Scan & Push (Only on merge to main)
-    # ==========================================
-    build-and-push:
-        needs: test-and-scan
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout code
-              uses: actions/checkout@v4
+  # ==========================================
+  # 2. Build, Trivy Scan & Push to Private ECR
+  # ==========================================
+  build-and-push:
+    needs: test-and-scan
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-            - name: Log in to Docker Hub
-              uses: docker/login-action@v3
-              with:
-                  username: ${{ secrets.DOCKERHUB_USERNAME }}
-                  password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
 
-            - name: Build backend & frontend images
-              run: |
-                  docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-backend:${{ github.sha }} -t ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-backend:latest ./app/backend
-                  docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-frontend:${{ github.sha }} -t ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-frontend:latest ./app/frontend
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
 
-            - name: Scan backend image with Trivy
-              uses: aquasecurity/trivy-action@master
-              with:
-                  image-ref: ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-backend:latest
-                  severity: HIGH,CRITICAL
-                  exit-code: "0" # Set to "1" to block builds on critical CVEs
+      - name: Build backend & frontend images
+        run: |
+          docker build -t ${{ secrets.ECR_BACKEND_URL }}:${{ github.sha }} -t ${{ secrets.ECR_BACKEND_URL }}:latest ./app/backend
+          docker build -t ${{ secrets.ECR_FRONTEND_URL }}:${{ github.sha }} -t ${{ secrets.ECR_FRONTEND_URL }}:latest ./app/frontend
 
-            - name: Scan frontend image with Trivy
-              uses: aquasecurity/trivy-action@master
-              with:
-                  image-ref: ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-frontend:latest
-                  severity: HIGH,CRITICAL
-                  exit-code: "0"
+      - name: Scan backend image with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ secrets.ECR_BACKEND_URL }}:latest
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
 
-            - name: Push images to Docker Hub
-              run: |
-                  docker push ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-backend:${{ github.sha }}
-                  docker push ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-backend:latest
-                  docker push ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-frontend:${{ github.sha }}
-                  docker push ${{ secrets.DOCKERHUB_USERNAME }}/eightbyte-frontend:latest
+      - name: Scan frontend image with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ secrets.ECR_FRONTEND_URL }}:latest
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
 
-    # ==========================================
-    # 3. Deploy to Staging
-    # ==========================================
-    deploy-staging:
-        needs: build-and-push
-        runs-on: ubuntu-latest
-        environment: staging
-        steps:
-            - name: Configure AWS Credentials
-              uses: aws-actions/configure-aws-credentials@v4
-              with:
-                  aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-                  aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-                  aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      - name: Push images to Private ECR
+        run: |
+          docker push ${{ secrets.ECR_BACKEND_URL }}:${{ github.sha }}
+          docker push ${{ secrets.ECR_BACKEND_URL }}:latest
+          docker push ${{ secrets.ECR_FRONTEND_URL }}:${{ github.sha }}
+          docker push ${{ secrets.ECR_FRONTEND_URL }}:latest
 
-            - name: Deploy to Staging EC2 via AWS SSM
-              run: |
-                  aws ssm send-command \
-                    --instance-ids "${{ secrets.STAGING_EC2_ID }}" \
-                    --document-name "AWS-RunShellScript" \
-                    --parameters 'commands=["cd /opt/app && git pull && docker compose up -d --build"]'
+  # ==========================================
+  # 3. Deploy to Staging (OIDC + SSM + Private ECR)
+  # ==========================================
+  deploy-staging:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
 
-    # ==========================================
-    # 4. Deploy to Production (Manual Approval Gate)
-    # ==========================================
-    deploy-production:
-        needs: deploy-staging
-        runs-on: ubuntu-latest
-        environment: production # Configure Required Reviewers in GitHub Repo Settings
-        steps:
-            - name: Configure AWS Credentials
-              uses: aws-actions/configure-aws-credentials@v4
-              with:
-                  aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-                  aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-                  aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      - name: Deploy to Staging EC2 via AWS SSM
+        run: |
+          REGISTRY=$(echo "${{ secrets.ECR_BACKEND_URL }}" | cut -d'/' -f1)
+          aws ssm send-command \
+            --instance-ids "${{ secrets.STAGING_EC2_ID }}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[\"cd /opt/app && git pull && aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $REGISTRY && docker compose pull frontend backend && docker compose up -d\"]"
 
-            - name: Deploy to Production EC2 via AWS SSM
-              run: |
-                  aws ssm send-command \
-                    --instance-ids "${{ secrets.PROD_EC2_ID }}" \
-                    --document-name "AWS-RunShellScript" \
-                    --parameters 'commands=["cd /opt/app && git pull && docker compose up -d --build"]'
+  # ==========================================
+  # 4. Deploy to Production (Manual Approval Gate)
+  # ==========================================
+  deploy-production:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: us-east-1
 
-    # ==========================================
-    # 5. Notify on Failure (Slack)
-    # ==========================================
-    notify-failure:
-        needs:
-            [test-and-scan, build-and-push, deploy-staging, deploy-production]
-        if: failure()
-        runs-on: ubuntu-latest
-        steps:
-            - name: Send Slack Failure Alert
-              uses: slackapi/slack-github-action@v1.27.0
-              with:
-                  payload: |
-                      {
-                        "text": "❌ CI/CD Pipeline Failed for ${{ github.repository }} on branch ${{ github.ref_name }} (commit: ${{ github.sha }})"
-                      }
-              env:
-                  SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-                  SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK
+      - name: Deploy to Production EC2 via AWS SSM
+        run: |
+          REGISTRY=$(echo "${{ secrets.ECR_BACKEND_URL }}" | cut -d'/' -f1)
+          aws ssm send-command \
+            --instance-ids "${{ secrets.PROD_EC2_ID }}" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[\"cd /opt/app && git pull && aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $REGISTRY && docker compose pull frontend backend && docker compose up -d\"]"
+
+  # ==========================================
+  # 5. Notify on Failure (Slack)
+  # ==========================================
+  notify-failure:
+    needs: [test-and-scan, build-and-push, deploy-staging, deploy-production]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Slack Failure Alert
+        uses: slackapi/slack-github-action@v1.27.0
+        with:
+          payload: |
+            {
+              "text": "❌ CI/CD Pipeline Failed for ${{ github.repository }} on branch ${{ github.ref_name }} (commit: ${{ github.sha }})"
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          SLACK_WEBHOOK_TYPE: INCOMING_WEBHOOK

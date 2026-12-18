@@ -3,6 +3,7 @@ services:
   # Application Tier
   # ==========================================
   frontend:
+    image: ${FRONTEND_IMAGE:-eightbyte-frontend:latest}
     build: ./app/frontend
     container_name: eightbyte-frontend
     ports:
@@ -12,6 +13,7 @@ services:
     restart: unless-stopped
 
   backend:
+    image: ${BACKEND_IMAGE:-eightbyte-backend:latest}
     build: ./app/backend
     container_name: eightbyte-backend
     environment:
