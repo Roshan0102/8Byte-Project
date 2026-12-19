@@ -9,9 +9,6 @@
 
 ## Challenges and fixes
 
-### Database SSL between local and RDS
-Local Postgres runs without SSL, but AWS RDS enforces SSL. I added `DB_SSL` in `app/backend/src/db/index.js` and `DB_SSLMODE` in `docker-compose.yml` so EC2 connects with SSL (`true` / `require`).
-
 ### Dependency issues caught by npm audit
 The first PR failed `npm audit --audit-level=high` because of transitive vulnerabilities in `body-parser`, `brace-expansion`, and `proxy-addr`. I ran `npm audit fix`, re-ran `npm test` to confirm tests passed, and pushed the updated `package-lock.json`.
 
