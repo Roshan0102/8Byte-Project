@@ -1,89 +1,84 @@
-# CloudCart — End-to-End AWS DevOps Assessment (8byte)
+# 8Byte AWS DevOps Assignment
 
-A production-ready, cost-optimized deployment of a containerized web application (React + Nginx frontend, Node.js/Express backend) backed by AWS RDS PostgreSQL, automated with Terraform, GitHub Actions (OIDC + Private ECR), and Prometheus/Loki/Grafana observability.
+Simple setup to deploy the CloudCart frontend (React + Nginx) and backend (Node.js/Express) on AWS using Terraform, Docker Compose, GitHub Actions, and Prometheus/Loki/Grafana.
 
----
+## Stack
 
-## Architecture Overview
+- Networking: VPC (`10.0.0.0/16`) with 2 public subnets (ALB and EC2) and 2 private subnets (RDS)
+- Compute: Application Load Balancer pointing to a `t3.small` Ubuntu EC2 instance running Docker Compose
+- Database: RDS PostgreSQL 16 (`db.t3.micro`) with storage encryption and 7-day automated backups
+- Secrets: DB credentials stored in AWS Secrets Manager and fetched by EC2 at boot
+- CI/CD: GitHub Actions using OIDC (no static AWS keys), unit/integration tests, npm audit, Trivy scan, private Amazon ECR, staging deploy, manual approval for prod, and Slack failure alerts
+- Monitoring and logging: Prometheus, Node Exporter, Postgres Exporter, Loki, Promtail, and Grafana on port `3001` with 2 dashboards
 
-- **Networking:** Custom VPC (`10.0.0.0/16`) with 2 Public Subnets (ALB + EC2) and 2 Private Subnets (RDS PostgreSQL).
-- **Load Balancing & Compute:** Application Load Balancer (ALB) on port `80` forwarding to an Ubuntu 22.04 EC2 instance (`t3.small`) running Docker Compose (`frontend:3000`, `backend:5002`, and monitoring stack).
-- **Database & Secrets:** Encrypted AWS RDS PostgreSQL 16 (`db.t3.micro`, `storage_encrypted = true`) in private subnets with 7-day automated backups and credentials stored in **AWS Secrets Manager**.
-- **CI/CD & Container Registry:** GitHub Actions using **OIDC** (no static AWS keys) with PR unit/integration tests, `npm audit`, **Trivy** container scanning (`exit-code: 1` on fixable `CRITICAL` CVEs), **Private Amazon ECR**, Staging deploy, Manual Approval for Production, and Slack failure alerts.
-- **Monitoring & Logging:** Prometheus + Node Exporter + Postgres Exporter + Loki + Promtail + Grafana (`:3001`) with 2 auto-provisioned dashboards.
+## How to run
 
----
+### 1. Provision AWS infra with Terraform
 
-## How to Set Up and Run
+Create an S3 bucket for remote state and update `terraform/backend.tf` with your bucket name.
 
-### 1. Local Testing (Optional, $0)
 ```bash
-docker compose --profile local up --build -d
+cd terraform
+export TF_VAR_db_password="YourStrongPassword123"
+terraform init
+terraform workspace new staging
+terraform apply -var-file=environments/staging.tfvars
 ```
-- App: `http://localhost:3000`
-- Prometheus: `http://localhost:9090/targets`
-- Grafana: `http://localhost:3001` (`admin` / `admin123`)
 
-### 2. AWS Infrastructure (Terraform)
-1. Create an S3 bucket for remote state and update `terraform/backend.tf`.
-2. Export your DB password:
-   ```bash
-   export TF_VAR_db_password="YourStrongPassword123"
-   ```
-3. Initialize, select workspace, and apply:
-   ```bash
-   cd terraform
-   terraform init
-   terraform workspace new staging   # or: terraform workspace select staging
-   terraform apply -var-file=environments/staging.tfvars
-   ```
-4. Access the app via `alb_url` and dashboards via `grafana_url` from Terraform outputs.
-5. Tear down when done testing:
-   ```bash
-   terraform destroy -var-file=environments/staging.tfvars
-   ```
+After apply finishes, Terraform prints:
+- `alb_url` for the app
+- `grafana_url` for dashboards (default login `admin` / `admin123`)
+- `ec2_instance_id`, `github_actions_role_arn`, `ecr_backend_url`, `ecr_frontend_url`
 
-### 3. GitHub Actions Secrets (Zero Static AWS Keys)
-Add these secrets in **GitHub Repo -> Settings -> Secrets and variables -> Actions**:
-- `AWS_ROLE_ARN` (from `terraform output github_actions_role_arn`)
-- `ECR_BACKEND_URL` (from `terraform output ecr_backend_url`)
-- `ECR_FRONTEND_URL` (from `terraform output ecr_frontend_url`)
-- `STAGING_EC2_ID`, `PROD_EC2_ID` (from `terraform output ec2_instance_id`)
+To tear down when done:
+
+```bash
+terraform destroy -var-file=environments/staging.tfvars
+```
+
+### 2. Configure GitHub Actions
+
+In GitHub repo Settings -> Secrets and variables -> Actions, add:
+- `AWS_ROLE_ARN`
+- `ECR_BACKEND_URL`
+- `ECR_FRONTEND_URL`
+- `STAGING_EC2_ID`
+- `PROD_EC2_ID`
 - `SLACK_WEBHOOK_URL`
-- Configure **Required reviewers** on the `production` environment for manual approval.
 
----
+In Settings -> Environments, create `staging` and `production`, and add yourself as a required reviewer on `production` for the manual approval step.
 
-## Architecture Decisions
-- **EC2 + Docker Compose over EKS:** Right-sized for a 2-service application and startup budget. Avoids EKS control-plane cost (~$72/month) and cluster operational overhead while keeping containers ready to migrate to ECS/EKS if microservices grow.
-- **GitHub OIDC over IAM User Keys:** Eliminates long-lived `AWS_ACCESS_KEY_ID` / `SECRET` from GitHub Secrets using short-lived STS tokens scoped strictly to this repository.
-- **Private Amazon ECR:** Stores images privately with `scan_on_push = true` and IAM-based pulls from EC2.
-- **Single-Root Terraform + `.tfvars` + Workspaces:** Keeps infrastructure DRY without module boilerplate while isolating `staging` and `prod` state files in S3.
-- **AWS SSM over SSH:** Uses IAM (`AmazonSSMManagedInstanceCore`) so GitHub Actions deploys without opening SSH port `22` or managing `.pem` keys.
+## Architecture decisions
 
----
+- Used EC2 with Docker Compose instead of EKS because it is much simpler and cheaper for a two-service app (saves the EKS control plane cost). The same Docker images can be moved to ECS or EKS later if needed.
+- Used a single Terraform root folder with workspaces (`staging`, `prod`) and separate `.tfvars` files instead of complex modules to keep the config small while keeping state files separate.
+- Used GitHub OIDC instead of static IAM access keys so GitHub Actions only gets short-lived credentials for this repo.
+- Used private Amazon ECR instead of Docker Hub so images stay private and EC2 pulls them using its IAM role.
+- Used AWS SSM instead of SSH so port `22` stays closed and no `.pem` keys are needed.
 
-## Security Considerations (Implemented)
-- **Keyless CI/CD Auth:** GitHub OIDC (`AssumeRoleWithWebIdentity`) with least-privilege IAM policy for ECR + SSM.
-- **Secret Management:** RDS credentials stored in **AWS Secrets Manager** and fetched at boot by EC2 via IAM; `db_password` marked `sensitive = true`.
-- **Network & Data Isolation:** RDS (`storage_encrypted = true`, `publicly_accessible = false`) accepts port `5432` **only** from EC2 SG; EC2 accepts port `3000` **only** from ALB SG; SSH port `22` is closed.
-- **Container & Pipeline Hardening:** Non-root containers (`node`, `nginx-unprivileged`), `npm audit --audit-level=high`, and Trivy failing builds on fixable `CRITICAL` CVEs.
+## Security
 
-### Production Hardening Roadmap (Next Steps for Scale)
-- **HTTPS / TLS on ALB:** Attach an AWS ACM certificate on port `443` and redirect HTTP `80 -> 443`.
-- **Private Subnet for EC2:** Move EC2 into a private subnet behind a NAT Gateway (omitted here to save ~$32/month).
-- **Grafana Access Control:** Restrict port `3001` to a corporate VPN CIDR or route behind ALB + SSO instead of `0.0.0.0/0`.
-- **RDS Deletion Protection:** Enable `deletion_protection = true` for `prod` environments.
+- RDS is in private subnets (`publicly_accessible = false`), encrypted at rest (`storage_encrypted = true`), and only allows port `5432` from the EC2 security group.
+- EC2 only allows port `3000` from the ALB security group. SSH port `22` is closed.
+- DB password is kept in AWS Secrets Manager and pulled via IAM in `user_data.sh`.
+- Backend runs as non-root `node` user with npm/yarn removed from the final image. Frontend runs unprivileged Nginx with `apk upgrade`.
+- Pipeline runs `npm audit --audit-level=high` and Trivy with `exit-code: 1` on fixable `CRITICAL` CVEs.
 
----
+What I would add for a full production setup:
+- HTTPS on the ALB with an ACM certificate and HTTP to HTTPS redirect.
+- Move EC2 to a private subnet behind a NAT gateway.
+- Restrict Grafana port `3001` to a VPN/office IP or put it behind the ALB with login/SSO.
+- Turn on RDS `deletion_protection = true` for prod.
 
-## Cost Optimization Measures
-- **No NAT Gateway (saves ~$32/month):** EC2 runs in a public subnet with strict ALB-only ingress.
-- **Right-Sized Instances:** `t3.small` (with 2 GB swap) for EC2 and `db.t3.micro` for RDS in staging, scaled via `environments/prod.tfvars`.
-- **Ephemeral Environments:** Full IaC + `user_data.sh` allows `terraform destroy` between sessions and 5-minute recreation.
+## Cost optimization
 
----
+- Skipped the NAT gateway (saves around $32/month) by keeping EC2 in a public subnet with ALB-only security group ingress.
+- Used `t3.small` (with a 2 GB swap file) and `db.t3.micro` for staging.
+- Everything is automated via Terraform and `user_data.sh`, so the stack can be destroyed between sessions and recreated quickly.
 
-## Backup Strategy
-- **RDS Automated Backups:** Enabled with `backup_retention_period = 7` (7-day point-in-time recovery) in `terraform/rds.tf`.
-- **Infrastructure & Dashboards as Code:** All Terraform, app, and Grafana dashboard JSONs are versioned in Git.
+## Backups
+
+- RDS automated backups are enabled with a 7-day retention period (`backup_retention_period = 7` in `terraform/rds.tf`).
+- All Terraform files, configs, and Grafana dashboard JSON files are kept in Git.
+
+See `APPROACH.md` for the approach and challenges faced.

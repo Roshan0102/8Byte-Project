@@ -1,11 +1,9 @@
-# 1. GitHub OIDC Identity Provider
 resource "aws_iam_openid_connect_provider" "github" {
   url             = "https://token.actions.githubusercontent.com"
   client_id_list  = ["sts.amazonaws.com"]
   thumbprint_list = ["6938fd4d98bab03faadb97b34396831e3780aea1"]
 }
 
-# 2. IAM Role for GitHub Actions (scoped to your repo only)
 resource "aws_iam_role" "github_actions" {
   name = "${var.project_name}-${var.environment}-github-actions-role"
 
@@ -32,7 +30,6 @@ resource "aws_iam_role" "github_actions" {
   })
 }
 
-# 3. Least-Privilege Permissions: ECR Push + SSM Deploy
 resource "aws_iam_role_policy" "github_actions" {
   name = "${var.project_name}-${var.environment}-github-actions-policy"
   role = aws_iam_role.github_actions.id
@@ -70,7 +67,6 @@ resource "aws_iam_role_policy" "github_actions" {
   })
 }
 
-# 4. Private ECR Repositories (with image scan on push)
 resource "aws_ecr_repository" "backend" {
   name         = "${var.project_name}-${var.environment}-backend"
   force_delete = true

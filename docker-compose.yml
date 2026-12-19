@@ -1,7 +1,4 @@
 services:
-  # ==========================================
-  # Application Tier
-  # ==========================================
   frontend:
     image: ${FRONTEND_IMAGE:-eightbyte-frontend:latest}
     build: ./app/frontend
@@ -18,28 +15,14 @@ services:
     container_name: eightbyte-backend
     environment:
       PORT: 5002
-      DB_HOST: ${DB_HOST:-postgres}
+      DB_HOST: ${DB_HOST}
       DB_PORT: ${DB_PORT:-5432}
       DB_NAME: ${DB_NAME:-cloudcart_products}
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
-      DB_SSL: ${DB_SSL:-false}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_SSL: ${DB_SSL:-true}
     restart: unless-stopped
 
-  # Local-only Postgres (skipped on AWS EC2 where RDS is used)
-  postgres:
-    image: postgres:16-alpine
-    container_name: eightbyte-local-postgres
-    profiles: ["local"]
-    environment:
-      POSTGRES_DB: ${DB_NAME:-cloudcart_products}
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
-    restart: unless-stopped
-
-  # ==========================================
-  # Monitoring (Metrics)
-  # ==========================================
   prometheus:
     image: prom/prometheus:v2.53.0
     container_name: eightbyte-prometheus
@@ -66,12 +49,9 @@ services:
     image: prometheuscommunity/postgres-exporter:v0.15.0
     container_name: eightbyte-postgres-exporter
     environment:
-      DATA_SOURCE_NAME: "postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@${DB_HOST:-postgres}:${DB_PORT:-5432}/${DB_NAME:-cloudcart_products}?sslmode=${DB_SSLMODE:-disable}"
+      DATA_SOURCE_NAME: "postgresql://${DB_USER:-postgres}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT:-5432}/${DB_NAME:-cloudcart_products}?sslmode=${DB_SSLMODE:-require}"
     restart: unless-stopped
 
-  # ==========================================
-  # Centralized Logging
-  # ==========================================
   loki:
     image: grafana/loki:3.1.0
     container_name: eightbyte-loki
@@ -92,9 +72,6 @@ services:
       - loki
     restart: unless-stopped
 
-  # ==========================================
-  # Dashboards
-  # ==========================================
   grafana:
     image: grafana/grafana:11.1.0
     container_name: eightbyte-grafana

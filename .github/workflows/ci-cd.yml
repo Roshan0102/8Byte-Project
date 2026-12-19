@@ -11,9 +11,6 @@ permissions:
   contents: read
 
 jobs:
-  # ==========================================
-  # 1. Unit & Integration Tests + Dependency Scan
-  # ==========================================
   test-and-scan:
     runs-on: ubuntu-latest
     steps:
@@ -35,9 +32,6 @@ jobs:
         working-directory: app/backend
         run: npm audit --audit-level=high
 
-  # ==========================================
-  # 2. Build, Trivy Scan & Push to Private ECR
-  # ==========================================
   build-and-push:
     needs: test-and-scan
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -84,9 +78,6 @@ jobs:
           docker push ${{ secrets.ECR_FRONTEND_URL }}:${{ github.sha }}
           docker push ${{ secrets.ECR_FRONTEND_URL }}:latest
 
-  # ==========================================
-  # 3. Deploy to Staging (OIDC + SSM + Private ECR)
-  # ==========================================
   deploy-staging:
     needs: build-and-push
     runs-on: ubuntu-latest
@@ -106,9 +97,6 @@ jobs:
             --document-name "AWS-RunShellScript" \
             --parameters "commands=[\"cd /opt/app && git pull && aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $REGISTRY && docker compose pull frontend backend && docker compose up -d\"]"
 
-  # ==========================================
-  # 4. Deploy to Production (Manual Approval Gate)
-  # ==========================================
   deploy-production:
     needs: deploy-staging
     runs-on: ubuntu-latest
@@ -128,9 +116,6 @@ jobs:
             --document-name "AWS-RunShellScript" \
             --parameters "commands=[\"cd /opt/app && git pull && aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $REGISTRY && docker compose pull frontend backend && docker compose up -d\"]"
 
-  # ==========================================
-  # 5. Notify on Failure (Slack)
-  # ==========================================
   notify-failure:
     needs: [test-and-scan, build-and-push, deploy-staging, deploy-production]
     if: failure()
@@ -141,7 +126,7 @@ jobs:
         with:
           payload: |
             {
-              "text": "❌ CI/CD Pipeline Failed for ${{ github.repository }} on branch ${{ github.ref_name }} (commit: ${{ github.sha }})"
+              "text": "CI/CD Pipeline Failed for ${{ github.repository }} on branch ${{ github.ref_name }} (commit: ${{ github.sha }})"
             }
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}

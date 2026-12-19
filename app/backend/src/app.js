@@ -11,7 +11,7 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 5002;
 
-// Prometheus metrics setup (Part 3: request rate, error rate, latency)
+// Prometheus metrics
 client.collectDefaultMetrics();
 
 const httpRequestsTotal = new client.Counter({

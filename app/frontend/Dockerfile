@@ -1,6 +1,3 @@
-# ==========================================================
-# STAGE 1: Build the static bundle
-# ==========================================================
 FROM node:20-alpine AS builder
 
 WORKDIR /app
@@ -26,9 +23,6 @@ ENV VITE_ORDER_SERVICE_URL=${VITE_ORDER_SERVICE_URL}
 # Compile React project into static web assets (outputs to /app/dist)
 RUN npm run build
 
-# ==========================================================
-# STAGE 2: Host using a secure, unprivileged Nginx server
-# ==========================================================
 FROM nginxinc/nginx-unprivileged:alpine
 
 # Upgrade base Alpine packages to patch CVEs (e.g. brotli-libs)

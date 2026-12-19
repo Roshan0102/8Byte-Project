@@ -1,4 +1,3 @@
-# 1. ALB Security Group (Public HTTP access)
 resource "aws_security_group" "alb" {
   name        = "${var.project_name}-${var.environment}-alb-sg"
   description = "Allow HTTP inbound traffic to ALB"
@@ -25,7 +24,6 @@ resource "aws_security_group" "alb" {
   }
 }
 
-# 2. EC2 Security Group (App port only from ALB; Grafana on 3001)
 resource "aws_security_group" "ec2" {
   name        = "${var.project_name}-${var.environment}-ec2-sg"
   description = "Allow traffic from ALB to EC2 app and Grafana access"
@@ -60,7 +58,6 @@ resource "aws_security_group" "ec2" {
   }
 }
 
-# 3. RDS Security Group (PostgreSQL 5432 only from EC2)
 resource "aws_security_group" "rds" {
   name        = "${var.project_name}-${var.environment}-rds-sg"
   description = "Allow PostgreSQL inbound traffic from EC2 only"
